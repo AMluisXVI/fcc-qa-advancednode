@@ -9,8 +9,12 @@ const MongoStore = require('connect-mongo')(session);
 const store = new MongoStore({ url: process.env.MONGO_URI });
 const routes = require('./routes.js');
 const auth = require('./auth.js');
+const cookieParser = require('cookie-parser');
+const passportSocketIo = require('passport.socketio');
 
 const app = express();
+const http = require('http').createServer(app);
+const io = require('socket.io')(http);
 
 app.set('view engine', 'pug');
 
@@ -35,7 +39,57 @@ myDB(async (client) => {
   const myDataBase = await client.db().collection('users');
   routes(app, myDataBase);
   auth(app, myDataBase);
-  app.listen(PORT, () => {
+
+  let currentUsers = 0;
+
+  function onAuthorizeSuccess(data, accept) {
+    console.log('successful connection to socket.io');
+    accept(null, true);
+  }
+
+  function onAuthorizeFail(data, message, error, accept) {
+    if (error) throw new Error(message);
+    console.log('failed connection to socket.io:', message);
+    accept(null, false);
+  }
+
+  io.use(
+    passportSocketIo.authorize({
+      cookieParser: cookieParser,
+      key: 'express.sid',
+      secret: process.env.SESSION_SECRET,
+      store: store,
+      success: onAuthorizeSuccess,
+      fail: onAuthorizeFail
+    })
+  );
+
+  io.on('connection', socket => {
+    console.log('A user has connected');
+    ++currentUsers;
+    io.emit('user', {
+      username: socket.request.user.username,
+      currentUsers,
+      connected: true
+    });
+    socket.on('disconnect', () => {
+      console.log('A user has disconnected');
+      --currentUsers;
+      io.emit('user', {
+        username: socket.request.user.username,
+        currentUsers,
+        connected: false
+      });
+    });
+    socket.on('chat message', message => {
+      io.emit('chat message', {
+        username: socket.request.user.username,
+        message: message
+      });
+    });
+  });
+
+  http.listen(PORT, () => {
     console.log('Listening on port ' + PORT);
   });
 }).catch(e => {
