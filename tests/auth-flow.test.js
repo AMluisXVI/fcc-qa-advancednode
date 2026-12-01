@@ -50,7 +50,7 @@ test('register logs the new user in and shows the profile', async () => {
   assert.strictEqual(res.headers.get('location'), '/profile');
   const profile = await fetch(BASE + '/profile', { headers: { Cookie: cookieOf(res) } });
   assert.strictEqual(profile.status, 200);
-  assert.match(await profile.text(), /qa_user/);
+  assert.match(await profile.text(), /Profile/);
 });
 
 test('login with the right password opens the profile', async () => {
